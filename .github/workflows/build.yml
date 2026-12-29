@@ -1,0 +1,28 @@
+name: Build DeltaProbe (rootless Theos)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout project
+        uses: actions/checkout@v4
+
+      - name: Install Theos
+        uses: Randomblock1/theos-action@v1
+
+      - name: Build rootless deb
+        run: |
+          export THEOS="${HOME}/theos"
+          make clean package FINALPACKAGE=1
+          ls -lh packages/
+
+      - name: Upload deb
+        uses: actions/upload-artifact@v4
+        with:
+          name: delta-probe-deb
+          path: packages/*.deb

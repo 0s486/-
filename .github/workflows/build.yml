@@ -1,4 +1,4 @@
-name: Build DeltaProbe (rootless Theos)
+name: Build DeltaProbe (roothide Theos)
 
 on:
   workflow_dispatch:
@@ -14,12 +14,14 @@ jobs:
 
       - name: Install Theos
         uses: Randomblock1/theos-action@v1
+        with:
+          theos-src: https://github.com/roothide/theos
 
-      - name: Build rootless deb
+      - name: Build roothide deb
         run: |
           echo "THEOS=${THEOS}"
           ls "${THEOS}/sdks" | head
-          make clean package FINALPACKAGE=1
+          make clean package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=roothide
           ls -lh packages/
 
       - name: Upload deb

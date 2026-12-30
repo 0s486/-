@@ -1,0 +1,9 @@
+Package: com.deltaprobe.research.app
+Name: DeltaProbe App
+Version: 0.1.0
+Architecture: iphoneos-arm64e
+Description: Companion viewer for DeltaProbe reports.
+Maintainer: local
+Author: local
+Section: Tweaks
+Depends: firmware (>= 16.0)

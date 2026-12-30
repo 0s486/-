@@ -1,6 +1,6 @@
 Package: com.deltaprobe.research
 Name: DeltaProbe
-Version: 0.0.1
+Version: 0.1.0
 Architecture: iphoneos-arm64
 Description: Minimal jailbreak-visible diagnostics probe for research on an owned test device.
 Maintainer: local

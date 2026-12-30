@@ -9,7 +9,7 @@ DeltaProbe_FRAMEWORKS = Foundation
 DeltaProbe_LIBRARIES = roothide
 
 PACKAGE_NAME = com.deltaprobe.research
-PACKAGE_VERSION = 0.0.1
+PACKAGE_VERSION = 0.1.0
 INSTALL_TARGET_PROCESSES = SpringBoard
 
 include $(THEOS)/makefiles/common.mk

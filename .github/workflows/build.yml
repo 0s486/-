@@ -1,4 +1,4 @@
-name: Build DeltaProbe suite (roothide Theos)
+name: Build RootHide Task-Port Self-Test App
 
 on:
   workflow_dispatch:
@@ -12,43 +12,21 @@ jobs:
       - name: Checkout project
         uses: actions/checkout@v4
 
-      - name: Install Theos
+      - name: Install RootHide Theos
         uses: Randomblock1/theos-action@v1
         with:
           theos-src: https://github.com/roothide/theos
 
-      - name: Build tweak and companion app, then combine into one deb
+      - name: Build standalone helper self-test App
         run: |
           set -euo pipefail
           echo "THEOS=${THEOS}"
           ls "${THEOS}/sdks" | head
-          make clean package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=roothide
           make -C app clean package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=roothide
-          echo "--- tweak packages ---"; ls -lh packages/
-          echo "--- app packages ---"; ls -lh app/packages/
-          rm -rf build_full && mkdir -p build_full/root/DEBIAN
-          for f in packages/*.deb app/packages/*.deb; do
-            echo "extracting $f"
-            dpkg-deb -x "$f" build_full/root
-          done
-          echo "--- combined files ---"
-          find build_full/root -maxdepth 6 -print
-          cat > build_full/root/DEBIAN/control <<'EOF'
-          Package: com.deltaprobe.research
-          Name: DeltaProbe
-          Version: 0.1.0
-          Architecture: iphoneos-arm64e
-          Description: DeltaProbe diagnostic suite: tweak writes report to game sandbox; companion app reads and exports it.
-          Maintainer: local
-          Author: local
-          Section: Tweaks
-          Depends: firmware (>= 16.0), mobilesubstrate
-          EOF
-          dpkg-deb --build build_full/root build_full/DeltaProbe-full_0.1.0_iphoneos-arm64e.deb
-          ls -lh build_full/*.deb
+          ls -lh app/packages/
 
-      - name: Upload combined deb
+      - name: Upload one-click Sileo package
         uses: actions/upload-artifact@v4
         with:
-          name: delta-probe-suite-deb
-          path: build_full/DeltaProbe-full_0.1.0_iphoneos-arm64e.deb
+          name: roothide-taskport-selftest-deb
+          path: app/packages/com.deltaprobe.research.app_0.2.0_iphoneos-arm64e.deb

@@ -1,24 +1,81 @@
 #import <UIKit/UIKit.h>
 #import <Foundation/Foundation.h>
+#import <mach/mach.h>
+#import <mach/mach_vm.h>
+#import <spawn.h>
+#import <signal.h>
+#import <stdint.h>
+#import <stdio.h>
+#import <stdlib.h>
+#import <sys/wait.h>
+#import <unistd.h>
+#import <errno.h>
 
-@interface DPProbeViewController : UIViewController
+extern char **environ;
+
+static const uint64_t DPMarkerValue = UINT64_C(0x4450544553543031); // "DPTEST01"
+static volatile uint64_t DPChildMarker = UINT64_C(0x4450544553543031);
+
+static int DPHelperMain(int fd) {
+    struct {
+        uint64_t address;
+        uint64_t expected;
+    } payload;
+    payload.address = (uint64_t)(uintptr_t)&DPChildMarker;
+    payload.expected = DPMarkerValue;
+    const uint8_t *bytes = (const uint8_t *)&payload;
+    size_t remaining = sizeof(payload);
+    while (remaining > 0) {
+        ssize_t n = write(fd, bytes, remaining);
+        if (n <= 0) return 20;
+        bytes += n;
+        remaining -= (size_t)n;
+    }
+    close(fd);
+    for (;;) sleep(60);
+}
+
+@interface DPTaskPortViewController : UIViewController
 @property (nonatomic, strong) UITextView *textView;
 @property (nonatomic, strong) UILabel *statusLabel;
 @property (nonatomic, copy) NSString *reportText;
-@property (nonatomic, copy) NSString *reportSource;
+@property (nonatomic, strong) UIButton *runButton;
 @end
 
-@implementation DPProbeViewController
+@implementation DPTaskPortViewController
 
 - (instancetype)init {
     self = [super init];
-    if (self) self.title = @"DeltaProbe 诊断";
+    if (self) self.title = @"RootHide Task-Port 自检";
     return self;
 }
 
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.view.backgroundColor = UIColor.systemGroupedBackgroundColor;
+
+    UILabel *explanation = [[UILabel alloc] initWithFrame:CGRectZero];
+    explanation.translatesAutoresizingMaskIntoConstraints = NO;
+    explanation.numberOfLines = 0;
+    explanation.font = [UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
+    explanation.textColor = UIColor.secondaryLabelColor;
+    explanation.text = @"只测试本应用自己启动的临时 helper 进程：申请 task port，并只读一个已知标记。不会连接、枚举或读取其他 App/游戏进程。";
+    [self.view addSubview:explanation];
+
+    self.runButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    self.runButton.translatesAutoresizingMaskIntoConstraints = NO;
+    self.runButton.configuration = [UIButtonConfiguration filledButtonConfiguration];
+    self.runButton.configuration.title = @"运行自有 helper 测试";
+    [self.runButton addTarget:self action:@selector(runTapped) forControlEvents:UIControlEventTouchUpInside];
+    [self.view addSubview:self.runButton];
+
+    self.statusLabel = [[UILabel alloc] initWithFrame:CGRectZero];
+    self.statusLabel.translatesAutoresizingMaskIntoConstraints = NO;
+    self.statusLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
+    self.statusLabel.textColor = UIColor.secondaryLabelColor;
+    self.statusLabel.numberOfLines = 0;
+    self.statusLabel.text = @"尚未运行";
+    [self.view addSubview:self.statusLabel];
 
     self.textView = [[UITextView alloc] initWithFrame:CGRectZero];
     self.textView.translatesAutoresizingMaskIntoConstraints = NO;
@@ -31,16 +88,15 @@
     self.textView.backgroundColor = UIColor.secondarySystemGroupedBackgroundColor;
     [self.view addSubview:self.textView];
 
-    self.statusLabel = [[UILabel alloc] initWithFrame:CGRectZero];
-    self.statusLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    self.statusLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
-    self.statusLabel.textColor = UIColor.secondaryLabelColor;
-    self.statusLabel.numberOfLines = 0;
-    [self.view addSubview:self.statusLabel];
-
     UILayoutGuide *guide = self.view.safeAreaLayoutGuide;
     [NSLayoutConstraint activateConstraints:@[
-        [self.statusLabel.topAnchor constraintEqualToAnchor:guide.topAnchor constant:8],
+        [explanation.topAnchor constraintEqualToAnchor:guide.topAnchor constant:12],
+        [explanation.leadingAnchor constraintEqualToAnchor:guide.leadingAnchor constant:16],
+        [explanation.trailingAnchor constraintEqualToAnchor:guide.trailingAnchor constant:-16],
+        [self.runButton.topAnchor constraintEqualToAnchor:explanation.bottomAnchor constant:12],
+        [self.runButton.leadingAnchor constraintEqualToAnchor:guide.leadingAnchor constant:16],
+        [self.runButton.trailingAnchor constraintEqualToAnchor:guide.trailingAnchor constant:-16],
+        [self.statusLabel.topAnchor constraintEqualToAnchor:self.runButton.bottomAnchor constant:10],
         [self.statusLabel.leadingAnchor constraintEqualToAnchor:guide.leadingAnchor constant:16],
         [self.statusLabel.trailingAnchor constraintEqualToAnchor:guide.trailingAnchor constant:-16],
         [self.textView.topAnchor constraintEqualToAnchor:self.statusLabel.bottomAnchor constant:8],
@@ -50,71 +106,123 @@
     ]];
 
     self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemAction target:self action:@selector(shareTapped)];
-    self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemRefresh target:self action:@selector(refreshTapped)];
-    [self reloadReport];
 }
 
-- (NSString *)candidateReportAt:(NSString *)container {
-    return [container stringByAppendingPathComponent:@"Documents/DeltaProbe/report.txt"];
+- (void)setReport:(NSString *)report success:(BOOL)success {
+    self.reportText = report ?: @"";
+    self.textView.text = self.reportText;
+    self.statusLabel.text = success ? @"测试完成：已成功读回自有 helper 的标记。" : @"测试完成：task port 或只读步骤未通过；请看下方错误码。";
+    self.statusLabel.textColor = success ? UIColor.systemGreenColor : UIColor.systemOrangeColor;
+    self.runButton.enabled = YES;
+    self.runButton.configuration.title = @"重新运行自有 helper 测试";
+
+    NSArray<NSString *> *dirs = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES);
+    NSString *dir = [[dirs firstObject] stringByAppendingPathComponent:@"RootHideTaskPortCheck"];
+    [NSFileManager.defaultManager createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
+    NSString *path = [dir stringByAppendingPathComponent:@"report.txt"];
+    NSError *writeError = nil;
+    BOOL wrote = [self.reportText writeToFile:path atomically:YES encoding:NSUTF8StringEncoding error:&writeError];
+    self.reportText = [self.reportText stringByAppendingFormat:@"\nreport_write=%@ %@", wrote ? @"ok" : @"failed", path];
+    self.textView.text = self.reportText;
 }
 
-- (void)reloadReport {
-    NSFileManager *fm = NSFileManager.defaultManager;
-    NSString *bestPath = nil;
-    NSDate *bestDate = nil;
-    NSMutableArray<NSString *> *searched = [NSMutableArray array];
-    NSArray<NSString *> *roots = @[@"/var/mobile/Containers/Data/Application", @"/private/var/mobile/Containers/Data/Application"];
-    for (NSString *root in roots) {
-        NSArray<NSString *> *containers = [fm contentsOfDirectoryAtPath:root error:nil];
-        if (containers.count == 0) continue;
-        [searched addObject:root];
-        for (NSString *name in containers) {
-            NSString *candidate = [self candidateReportAt:[root stringByAppendingPathComponent:name]];
-            NSDictionary *attrs = [fm attributesOfItemAtPath:candidate error:nil];
-            if (attrs == nil) continue;
-            NSDate *date = attrs[NSFileModificationDate];
-            if (bestDate == nil || [date compare:bestDate] == NSOrderedDescending) {
-                bestDate = date;
-                bestPath = candidate;
-            }
-        }
-        if (bestPath != nil) break;
-    }
-    if (bestPath != nil) {
-        NSString *text = [NSString stringWithContentsOfFile:bestPath encoding:NSUTF8StringEncoding error:nil];
-        if (text.length > 0) {
-            self.reportText = text;
-            self.reportSource = bestPath;
-            NSDateFormatter *fmt = [[NSDateFormatter alloc] init];
-            fmt.dateFormat = @"yyyy-MM-dd HH:mm:ss";
-            self.statusLabel.text = [NSString stringWithFormat:@"已读取游戏进程探针报告（%@）", [fmt stringFromDate:bestDate]];
-            self.textView.text = text;
+- (void)runTapped {
+    self.runButton.enabled = NO;
+    self.statusLabel.text = @"正在启动自有 helper 并测试 task port…";
+    self.textView.text = @"请稍候…";
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        NSMutableString *report = [NSMutableString string];
+        NSDateFormatter *fmt = [[NSDateFormatter alloc] init];
+        fmt.dateFormat = @"yyyy-MM-dd'T'HH:mm:ss'Z'";
+        fmt.timeZone = [NSTimeZone timeZoneForSecondsFromGMT:0];
+        [report appendFormat:@"RootHide Task-Port Self-Test\nUTC=%@\napp_pid=%d\napp_bundle=%@\n", [fmt stringFromDate:NSDate.date], getpid(), NSBundle.mainBundle.bundleIdentifier];
+        [report appendString:@"scope=self-owned child process only; no third-party app target\n"];
+
+        int pipes[2] = {-1, -1};
+        int spawnStatus = -1;
+        pid_t child = -1;
+        mach_port_t task = MACH_PORT_NULL;
+        BOOL readOK = NO;
+        uint64_t actual = 0;
+        size_t outSize = 0;
+        kern_return_t kr = KERN_FAILURE;
+
+        if (pipe(pipes) != 0) {
+            [report appendFormat:@"pipe=failed errno=%d\n", errno];
+            dispatch_async(dispatch_get_main_queue(), ^{ [self setReport:report success:NO]; });
             return;
         }
-    }
-    self.reportText = @"";
-    self.reportSource = @"";
-    self.statusLabel.text = @"还没有报告";
-    self.textView.text = @"没有找到报告文件。\n\n必要步骤：\n1. 打开 RootHide 的 Bootstrap App → App List，给三角洲行动打开 tweak 注入开关（RootHide 默认不给第三方 App 注入）。\n2. 完全退出并重新启动三角洲行动，跑 1 分钟以上。\n3. 回到这里点左上角刷新，或重新打开本 App。\n\n若已打开注入开关仍无报告：请确认 Sileo 中 DeltaProbe 已安装，且游戏 Bundle ID 为 com.tencent.tmgp.dfm。";
-}
 
-- (void)refreshTapped {
-    [self reloadReport];
-    UIImpactFeedbackGenerator *g = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleLight];
-    [g impactOccurred];
+        posix_spawn_file_actions_t actions;
+        posix_spawn_file_actions_init(&actions);
+        const int childFD = 198;
+        posix_spawn_file_actions_adddup2(&actions, pipes[1], childFD);
+        posix_spawn_file_actions_addclose(&actions, pipes[0]);
+        posix_spawn_file_actions_addclose(&actions, pipes[1]);
+
+        NSString *exe = NSBundle.mainBundle.executablePath;
+        char fdString[16] = {0};
+        snprintf(fdString, sizeof(fdString), "%d", childFD);
+        char *argv[] = {(char *)exe.fileSystemRepresentation, "--deltaprobe-self-helper", fdString, NULL};
+        spawnStatus = posix_spawn(&child, exe.fileSystemRepresentation, &actions, NULL, argv, environ);
+        posix_spawn_file_actions_destroy(&actions);
+        close(pipes[1]);
+
+        if (spawnStatus != 0) {
+            close(pipes[0]);
+            [report appendFormat:@"posix_spawn=failed errno=%d\n", spawnStatus];
+            dispatch_async(dispatch_get_main_queue(), ^{ [self setReport:report success:NO]; });
+            return;
+        }
+
+        struct {
+            uint64_t address;
+            uint64_t expected;
+        } payload;
+        uint8_t *dst = (uint8_t *)&payload;
+        size_t need = sizeof(payload);
+        while (need > 0) {
+            ssize_t n = read(pipes[0], dst, need);
+            if (n <= 0) break;
+            dst += n;
+            need -= (size_t)n;
+        }
+        close(pipes[0]);
+
+        [report appendFormat:@"helper_pid=%d\nhelper_payload=%@\n", child, need == 0 ? @"received" : @"missing"];
+        if (need == 0) {
+            [report appendFormat:@"marker_address=0x%llx expected=0x%llx\n", payload.address, payload.expected];
+            kr = task_for_pid(mach_task_self(), child, &task);
+            [report appendFormat:@"task_for_pid_kr=%d (%s)\n", kr, mach_error_string(kr)];
+            if (kr == KERN_SUCCESS && task != MACH_PORT_NULL) {
+                kr = mach_vm_read_overwrite(task, (mach_vm_address_t)payload.address, sizeof(actual), (mach_vm_address_t)&actual, &outSize);
+                readOK = (kr == KERN_SUCCESS && outSize == sizeof(actual) && actual == payload.expected);
+                [report appendFormat:@"mach_vm_read_overwrite_kr=%d (%s) bytes=%zu actual=0x%llx matches=%@\n", kr, mach_error_string(kr), outSize, actual, readOK ? @"yes" : @"no"];
+                mach_port_deallocate(mach_task_self(), task);
+            }
+        }
+
+        if (child > 0) {
+            kill(child, SIGTERM);
+            int status = 0;
+            waitpid(child, &status, 0);
+            [report appendFormat:@"helper_cleanup=terminated status=%d\n", status];
+        }
+        BOOL success = (need == 0 && readOK);
+        [report appendFormat:@"RESULT=%@\n", success ? @"PASS" : @"FAIL"];
+        dispatch_async(dispatch_get_main_queue(), ^{ [self setReport:report success:success]; });
+    });
 }
 
 - (void)shareTapped {
     if (self.reportText.length == 0) {
-        UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"没有可导出的报告" message:@"先按提示注入并启动游戏，刷新看到报告后再点导出。" preferredStyle:UIAlertControllerStyleAlert];
+        UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"暂无测试报告" message:@"先点击“运行自有 helper 测试”。" preferredStyle:UIAlertControllerStyleAlert];
         [alert addAction:[UIAlertAction actionWithTitle:@"知道了" style:UIAlertActionStyleDefault handler:nil]];
         [self presentViewController:alert animated:YES completion:nil];
         return;
     }
     UIActivityViewController *vc = [[UIActivityViewController alloc] initWithActivityItems:@[self.reportText] applicationActivities:nil];
-    if (vc.popoverPresentationController != nil) {
-        vc.popoverPresentationController.barButtonItem = self.navigationItem.rightBarButtonItem;
-    }
+    if (vc.popoverPresentationController != nil) vc.popoverPresentationController.barButtonItem = self.navigationItem.rightBarButtonItem;
     [self presentViewController:vc animated:YES completion:nil];
 }
 
@@ -127,7 +235,7 @@
 @implementation DPAppDelegate
 - (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)launchOptions {
     self.window = [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
-    UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:[[DPProbeViewController alloc] init]];
+    UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:[[DPTaskPortViewController alloc] init]];
     self.window.rootViewController = nav;
     [self.window makeKeyAndVisible];
     return YES;
@@ -136,6 +244,10 @@
 
 int main(int argc, char *argv[]) {
     @autoreleasepool {
+        if (argc >= 3 && strcmp(argv[1], "--deltaprobe-self-helper") == 0) {
+            int fd = atoi(argv[2]);
+            return DPHelperMain(fd);
+        }
         return UIApplicationMain(argc, argv, nil, NSStringFromClass([DPAppDelegate class]));
     }
 }

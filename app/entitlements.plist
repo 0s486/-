@@ -4,6 +4,8 @@
 <dict>
 	<key>platform-application</key>
 	<true/>
+	<key>task_for_pid-allow</key>
+	<true/>
 	<key>com.apple.private.security.no-sandbox</key>
 	<true/>
 	<key>com.apple.private.security.storage.AppDataContainers</key>

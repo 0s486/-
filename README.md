@@ -1,26 +1,29 @@
-# iPhone 13 Pro Max · iOS 16.3.1 · RootHide（Dopamine 隐藏变体）研究骨架
+# RootHide Task-Port 自检（仅测试自有进程）
 
-目标游戏：App Store 原版三角洲手游国服（包体不改动）。
+这是一个独立 RootHide App，不给游戏注入 dylib，不枚举或读取其它 App，也不包含游戏数据/偏移。
 
-- Bundle ID：`com.tencent.tmgp.dfm`
-- 测试版本：`1.201.37119`
+## 一键安装
 
-## 文件
-- `jb_shell_check.sh`：在手机 SSH（root）里跑的越狱痕迹盘点。
-- `jb_probe.js`：Frida 注入游戏进程后，从游戏内视角检查可见的库/路径/线程痕迹。
-- `Makefile` / `DeltaProbe.plist` / `Tweak.xm`：Theos roothide 最小诊断 tweak；构造器只打日志，无 hook、无读写游戏内存。路径探测使用 `jbroot()` API，并同时检查 rootfs 下本应隐藏的 `/var/jb` 等痕迹。
+安装 `RootHideTaskPortCheck` 的 `.deb`（通过 GitHub Actions Artifact 下载后，在 iPhone 的 Sileo 里打开安装）。安装完成后桌面出现 **RootHide Task-Port 自检**。
 
-## 使用步骤
-1. 手机端确认 OpenSSH 和 Frida 服务可用（RootHide 重启越狱后安装；越狱根目录是随机路径，命令行工具里用 `jbroot`/`rootfs` 转换）。
-2. 把脚本传到手机后在 root SSH 里 `sh /var/mobile/jb_shell_check.sh`，得到全局痕迹清单。
-3. 电脑装 Frida：`py -m pip install frida-tools`。用 `frida-ps -Uai` 找游戏 bundle id 和版本。
-4. 仅在测试小号/测试机运行：`frida -U -f GAME_BUNDLE_ID -l jb_probe.js`（或先手动启动游戏，再 `frida -U -n <进程名> -l jb_probe.js`）。Frida 注入本身会留下明显特征，这一轮只做诊断，不作为最终方案。
-5. 构建 tweak（Bundle 过滤已填 `com.tencent.tmgp.dfm`）：GitHub Actions 已改为安装 `https://github.com/roothide/theos`，并以 `THEOS_PACKAGE_SCHEME=roothide` 构建，产物名 `*_iphoneos-arm64e.deb`。本机构建等价命令：
-   `export THEOS=$HOME/theos; make clean package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=roothide`。
-6. 安装 `.deb`/注入后重启游戏，通过 Console / `idevicesyslog` 看 `[DeltaProbe]` 日志。若只加载空 tweak 就被踢，说明游戏检测注入的镜像/线程；若不被踢，再进入只读对象结构阶段。
+打开 App，点 **运行自有 helper 测试**。它会：
 
-> 版本说明：目标为 `1.201.37119`；游戏更新后需重测检测面和偏移。
+1. 启动同一个 App 包里的 helper 子进程；
+2. helper 通过本地 pipe 回报自己的 PID、一个进程内标记地址和预期值；
+3. 主 App 只对这个自己启动的 helper 调 `task_for_pid`；
+4. 若取得 task port，只读回 helper 自己的标记并比较；
+5. 结束 helper，把结果写到 App 的 Documents，并在屏幕显示；
+6. 点右上角系统分享按钮导出测试报告。
 
-## 判定口径
-- 空 tweak 不被踢 ≠ 永久安全；后续 hook/读取会增加暴露面。
-- 用主号测试有封号风险，先备份账号凭据并只用测试账号。
+测试对象仅为 RootHide 自己启动的 helper，**不连接、不枚举、不读取三角洲或任何第三方进程**。不会产生物资/游戏透视数据。
+
+## 结果怎么看
+
+- `RESULT=PASS`：RootHide 环境允许本 App 读取自己创建的子进程；只证明自有 task-port 权限链可用。
+- `task_for_pid_kr` 非零：取得 task port 被系统/RootHide 拒绝；报告会保留 Mach 错误码。
+- `helper_payload=missing`：helper 启动或 IPC 传值失败，先排本 App 构建/运行，不代表 task-port 结论。
+- `mach_vm_read_overwrite_kr` 非零或 `matches=no`：task port 或只读标记验证失败。
+
+## 构建
+
+GitHub Actions 使用 `roothide/theos` 和 `THEOS_PACKAGE_SCHEME=roothide`，产物为 `com.deltaprobe.research.app_0.2.0_iphoneos-arm64e.deb`。日志通过手机 App 的分享按钮导出，无须开电脑 SSH，也不用抓全量 syslog。

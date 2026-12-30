@@ -33,3 +33,8 @@ GitHub Actions 使用 `roothide/theos` 和 `THEOS_PACKAGE_SCHEME=roothide`，产
 - 文件：`dist-selftest/com.deltaprobe.research.app_0.2.0_iphoneos-arm64e.deb`
 - SHA-256：`15E4390D8D54BB7ABC02448797CCDB313B498D302E0BDAB78E5C9BA4C892F345`
 - 安装 deb 后打开桌面 App，点按钮即可；报告可从右上角直接分享导出。
+
+### 卡住时更新
+
+- `0.2.2` 在 helper IPC 等待处加了 5 秒超时；`0.2.3` 进一步把 task-port 只读调用放进独立 worker，并设 3 秒 watchdog。如果界面停在“已获得 task port，正在只读取校验标记”，请装 `dist-selftest-023/com.deltaprobe.research.app_0.2.3_iphoneos-arm64e.deb` 覆盖升级。
+- 点击后状态会依次提示“启动 helper / 等 helper 回报 / 请求自有 task port / 只读标记”。helper 不回报时 5 秒后会清理并显示错误报告，不会无限卡住。

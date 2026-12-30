@@ -237,10 +237,37 @@ static int DPHelperMain(int fd) {
             [report appendFormat:@"task_for_pid_kr=%d (%s)\n", kr, mach_error_string(kr)];
             if (kr == KERN_SUCCESS && task != MACH_PORT_NULL) {
                 [self updateStatus:@"已获得 task port，正在只读校验标记…"];
-                kr = vm_read_overwrite(task, (vm_address_t)payload.address, (vm_size_t)sizeof(actual), (vm_address_t)&actual, &outSize);
-                readOK = (kr == KERN_SUCCESS && outSize == sizeof(actual) && actual == payload.expected);
-                [report appendFormat:@"mach_vm_read_overwrite_kr=%d (%s) bytes=%zu actual=0x%llx matches=%@\n", kr, mach_error_string(kr), outSize, actual, readOK ? @"yes" : @"no"];
-                mach_port_deallocate(mach_task_self(), task);
+                dispatch_semaphore_t readFinished = dispatch_semaphore_create(0);
+                __block kern_return_t readKR = KERN_FAILURE;
+                __block vm_size_t readBytes = 0;
+                __block uint64_t readValue = 0;
+                dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+                    readKR = vm_read_overwrite(task, (vm_address_t)payload.address, (vm_size_t)sizeof(readValue), (vm_address_t)&readValue, &readBytes);
+                    mach_port_deallocate(mach_task_self(), task);
+                    dispatch_semaphore_signal(readFinished);
+                });
+                long waitResult = dispatch_semaphore_wait(readFinished, dispatch_time(DISPATCH_TIME_NOW, 3 * NSEC_PER_SEC));
+                if (waitResult != 0) {
+                    [report appendString:@"vm_read_overwrite_timeout_seconds=3\n"];
+                    [self updateStatus:@"只读调用 3 秒未返回；正在结束自有 helper 并生成超时报告…"];
+                    if (child > 0) {
+                        kill(child, SIGKILL);
+                        int timeoutStatus = 0;
+                        waitpid(child, &timeoutStatus, 0);
+                        [report appendFormat:@"helper_cleanup_after_read_timeout=terminated status=%d\n", timeoutStatus];
+                        child = -1;
+                    }
+                    kr = KERN_OPERATION_TIMED_OUT;
+                    outSize = 0;
+                    actual = 0;
+                    readOK = NO;
+                } else {
+                    kr = readKR;
+                    outSize = readBytes;
+                    actual = readValue;
+                    readOK = (kr == KERN_SUCCESS && outSize == sizeof(actual) && actual == payload.expected);
+                }
+                [report appendFormat:@"vm_read_overwrite_kr=%d (%s) bytes=%zu actual=0x%llx matches=%@\n", kr, mach_error_string(kr), (size_t)outSize, actual, readOK ? @"yes" : @"no"];
             }
         }
 

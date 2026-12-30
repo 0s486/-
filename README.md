@@ -4,7 +4,7 @@
 
 ## 一键安装
 
-安装 `RootHideTaskPortCheck` 的 `.deb`（通过 GitHub Actions Artifact 下载后，在 iPhone 的 Sileo 里打开安装）。安装完成后桌面出现 **RootHide Task-Port 自检**。
+安装 `com.deltaprobe.research.app_0.2.1_iphoneos-arm64e.deb`（通过 GitHub Actions Artifact 下载后，在 iPhone 的 Sileo 里打开安装）。安装完成后桌面出现 **RootHide Task-Port 自检**。
 
 打开 App，点 **运行自有 helper 测试**。它会：
 
@@ -26,4 +26,10 @@
 
 ## 构建
 
-GitHub Actions 使用 `roothide/theos` 和 `THEOS_PACKAGE_SCHEME=roothide`，产物为 `com.deltaprobe.research.app_0.2.0_iphoneos-arm64e.deb`。日志通过手机 App 的分享按钮导出，无须开电脑 SSH，也不用抓全量 syslog。
+GitHub Actions 使用 `roothide/theos` 和 `THEOS_PACKAGE_SCHEME=roothide`，产物为 `com.deltaprobe.research.app_0.2.1_iphoneos-arm64e.deb`。日志通过手机 App 的分享按钮导出，无须开电脑 SSH，也不用抓全量 syslog。
+
+## 已构建包
+
+- 文件：`dist-selftest/com.deltaprobe.research.app_0.2.0_iphoneos-arm64e.deb`
+- SHA-256：`15E4390D8D54BB7ABC02448797CCDB313B498D302E0BDAB78E5C9BA4C892F345`
+- 安装 deb 后打开桌面 App，点按钮即可；报告可从右上角直接分享导出。

@@ -63,8 +63,15 @@ static int DPHelperMain(int fd) {
 
     self.runButton = [UIButton buttonWithType:UIButtonTypeSystem];
     self.runButton.translatesAutoresizingMaskIntoConstraints = NO;
-    self.runButton.configuration = [UIButtonConfiguration filledButtonConfiguration];
-    self.runButton.configuration.title = @"运行自有 helper 测试";
+    [self.runButton setTitle:@"运行自有 helper 测试" forState:UIControlStateNormal];
+    [self.runButton setTitle:@"正在测试…" forState:UIControlStateDisabled];
+    [self.runButton setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
+    [self.runButton setTitleColor:UIColor.whiteColor forState:UIControlStateDisabled];
+    self.runButton.titleLabel.font = [UIFont systemFontOfSize:17 weight:UIFontWeightSemibold];
+    self.runButton.backgroundColor = UIColor.systemBlueColor;
+    self.runButton.contentEdgeInsets = UIEdgeInsetsMake(12, 16, 12, 16);
+    self.runButton.layer.cornerRadius = 12;
+    self.runButton.clipsToBounds = YES;
     [self.runButton addTarget:self action:@selector(runTapped) forControlEvents:UIControlEventTouchUpInside];
     [self.view addSubview:self.runButton];
 
@@ -95,6 +102,7 @@ static int DPHelperMain(int fd) {
         [self.runButton.topAnchor constraintEqualToAnchor:explanation.bottomAnchor constant:12],
         [self.runButton.leadingAnchor constraintEqualToAnchor:guide.leadingAnchor constant:16],
         [self.runButton.trailingAnchor constraintEqualToAnchor:guide.trailingAnchor constant:-16],
+        [self.runButton.heightAnchor constraintGreaterThanOrEqualToConstant:52],
         [self.statusLabel.topAnchor constraintEqualToAnchor:self.runButton.bottomAnchor constant:10],
         [self.statusLabel.leadingAnchor constraintEqualToAnchor:guide.leadingAnchor constant:16],
         [self.statusLabel.trailingAnchor constraintEqualToAnchor:guide.trailingAnchor constant:-16],
@@ -113,7 +121,7 @@ static int DPHelperMain(int fd) {
     self.statusLabel.text = success ? @"测试完成：已成功读回自有 helper 的标记。" : @"测试完成：task port 或只读步骤未通过；请看下方错误码。";
     self.statusLabel.textColor = success ? UIColor.systemGreenColor : UIColor.systemOrangeColor;
     self.runButton.enabled = YES;
-    self.runButton.configuration.title = @"重新运行自有 helper 测试";
+    [self.runButton setTitle:@"重新运行自有 helper 测试" forState:UIControlStateNormal];
 
     NSArray<NSString *> *dirs = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES);
     NSString *dir = [[dirs firstObject] stringByAppendingPathComponent:@"RootHideTaskPortCheck"];
@@ -127,6 +135,7 @@ static int DPHelperMain(int fd) {
 
 - (void)runTapped {
     self.runButton.enabled = NO;
+    [self.runButton setTitle:@"正在测试…" forState:UIControlStateDisabled];
     self.statusLabel.text = @"正在启动自有 helper 并测试 task port…";
     self.textView.text = @"请稍候…";
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{

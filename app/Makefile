@@ -10,7 +10,7 @@ DeltaProbeApp_RESOURCE_FILES = Info.plist
 DeltaProbeApp_CODESIGN_FLAGS = -Sentitlements.plist
 
 PACKAGE_NAME = com.deltaprobe.research.app
-PACKAGE_VERSION = 0.2.0
+PACKAGE_VERSION = 0.2.1
 INSTALL_TARGET_PROCESSES = SpringBoard
 
 include $(THEOS)/makefiles/common.mk

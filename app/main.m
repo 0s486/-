@@ -1,7 +1,6 @@
 #import <UIKit/UIKit.h>
 #import <Foundation/Foundation.h>
 #import <mach/mach.h>
-#import <mach/mach_vm.h>
 #import <spawn.h>
 #import <signal.h>
 #import <stdint.h>
@@ -144,7 +143,7 @@ static int DPHelperMain(int fd) {
         mach_port_t task = MACH_PORT_NULL;
         BOOL readOK = NO;
         uint64_t actual = 0;
-        size_t outSize = 0;
+        mach_vm_size_t outSize = 0;
         kern_return_t kr = KERN_FAILURE;
 
         if (pipe(pipes) != 0) {
@@ -195,7 +194,7 @@ static int DPHelperMain(int fd) {
             kr = task_for_pid(mach_task_self(), child, &task);
             [report appendFormat:@"task_for_pid_kr=%d (%s)\n", kr, mach_error_string(kr)];
             if (kr == KERN_SUCCESS && task != MACH_PORT_NULL) {
-                kr = mach_vm_read_overwrite(task, (mach_vm_address_t)payload.address, sizeof(actual), (mach_vm_address_t)&actual, &outSize);
+                kr = vm_read_overwrite(task, (vm_address_t)payload.address, (vm_size_t)sizeof(actual), (vm_address_t)&actual, &outSize);
                 readOK = (kr == KERN_SUCCESS && outSize == sizeof(actual) && actual == payload.expected);
                 [report appendFormat:@"mach_vm_read_overwrite_kr=%d (%s) bytes=%zu actual=0x%llx matches=%@\n", kr, mach_error_string(kr), outSize, actual, readOK ? @"yes" : @"no"];
                 mach_port_deallocate(mach_task_self(), task);

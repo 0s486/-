@@ -6,6 +6,7 @@
 #import <stdint.h>
 #import <stdio.h>
 #import <stdlib.h>
+#import <poll.h>
 #import <sys/wait.h>
 #import <unistd.h>
 #import <errno.h>
@@ -39,6 +40,7 @@ static int DPHelperMain(int fd) {
 @property (nonatomic, strong) UILabel *statusLabel;
 @property (nonatomic, copy) NSString *reportText;
 @property (nonatomic, strong) UIButton *runButton;
+- (void)updateStatus:(NSString *)text;
 @end
 
 @implementation DPTaskPortViewController
@@ -132,6 +134,13 @@ static int DPHelperMain(int fd) {
     self.textView.text = self.reportText;
 }
 
+- (void)updateStatus:(NSString *)text {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        self.statusLabel.text = text;
+        self.statusLabel.textColor = UIColor.secondaryLabelColor;
+    });
+}
+
 - (void)runTapped {
     self.runButton.enabled = NO;
     [self.runButton setTitle:@"正在测试…" forState:UIControlStateDisabled];
@@ -182,13 +191,25 @@ static int DPHelperMain(int fd) {
             return;
         }
 
+        [self updateStatus:@"helper 已启动，等待它回报自有内存标记…"];
         struct {
             uint64_t address;
             uint64_t expected;
         } payload;
         uint8_t *dst = (uint8_t *)&payload;
         size_t need = sizeof(payload);
+        BOOL timedOut = NO;
         while (need > 0) {
+            struct pollfd pfd = { .fd = pipes[0], .events = POLLIN | POLLHUP, .revents = 0 };
+            int pollResult = poll(&pfd, 1, 5000);
+            if (pollResult == 0) {
+                timedOut = YES;
+                break;
+            }
+            if (pollResult < 0) {
+                [report appendFormat:@"helper_pipe_poll=failed errno=%d\n", errno];
+                break;
+            }
             ssize_t n = read(pipes[0], dst, need);
             if (n <= 0) break;
             dst += n;
@@ -196,12 +217,26 @@ static int DPHelperMain(int fd) {
         }
         close(pipes[0]);
 
+        if (timedOut && child > 0) {
+            kill(child, SIGTERM);
+            int status = 0;
+            waitpid(child, &status, 0);
+            child = -1;
+            [report appendString:@"helper_timeout=5 seconds; child produced no IPC payload\n"];
+        }
+
+        if (timedOut) [self updateStatus:@"helper 没有在 5 秒内回报；已停止 helper 并生成失败报告。"];
+        else if (need > 0) [self updateStatus:@"helper IPC 返回不完整；正在收尾并生成报告。"];
+        else [self updateStatus:@"helper 回报完成，正在验证 task port…"];
+
         [report appendFormat:@"helper_pid=%d\nhelper_payload=%@\n", child, need == 0 ? @"received" : @"missing"];
         if (need == 0) {
             [report appendFormat:@"marker_address=0x%llx expected=0x%llx\n", payload.address, payload.expected];
+            [self updateStatus:@"helper 回报完成，正在请求自有 task port…"];
             kr = task_for_pid(mach_task_self(), child, &task);
             [report appendFormat:@"task_for_pid_kr=%d (%s)\n", kr, mach_error_string(kr)];
             if (kr == KERN_SUCCESS && task != MACH_PORT_NULL) {
+                [self updateStatus:@"已获得 task port，正在只读校验标记…"];
                 kr = vm_read_overwrite(task, (vm_address_t)payload.address, (vm_size_t)sizeof(actual), (vm_address_t)&actual, &outSize);
                 readOK = (kr == KERN_SUCCESS && outSize == sizeof(actual) && actual == payload.expected);
                 [report appendFormat:@"mach_vm_read_overwrite_kr=%d (%s) bytes=%zu actual=0x%llx matches=%@\n", kr, mach_error_string(kr), outSize, actual, readOK ? @"yes" : @"no"];

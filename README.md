@@ -4,7 +4,7 @@
 
 ## 一键安装
 
-安装 `com.deltaprobe.research.app_0.2.1_iphoneos-arm64e.deb`（通过 GitHub Actions Artifact 下载后，在 iPhone 的 Sileo 里打开安装）。安装完成后桌面出现 **RootHide Task-Port 自检**。
+安装 `com.deltaprobe.research.app_0.2.2_iphoneos-arm64e.deb`（通过 GitHub Actions Artifact 下载后，在 iPhone 的 Sileo 里打开安装）。安装完成后桌面出现 **RootHide Task-Port 自检**。
 
 打开 App，点 **运行自有 helper 测试**。它会：
 

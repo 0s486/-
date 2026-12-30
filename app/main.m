@@ -143,7 +143,7 @@ static int DPHelperMain(int fd) {
         mach_port_t task = MACH_PORT_NULL;
         BOOL readOK = NO;
         uint64_t actual = 0;
-        mach_vm_size_t outSize = 0;
+        vm_size_t outSize = 0;
         kern_return_t kr = KERN_FAILURE;
 
         if (pipe(pipes) != 0) {

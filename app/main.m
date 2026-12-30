@@ -69,7 +69,6 @@ static int DPHelperMain(int fd) {
     [self.runButton setTitleColor:UIColor.whiteColor forState:UIControlStateDisabled];
     self.runButton.titleLabel.font = [UIFont systemFontOfSize:17 weight:UIFontWeightSemibold];
     self.runButton.backgroundColor = UIColor.systemBlueColor;
-    self.runButton.contentEdgeInsets = UIEdgeInsetsMake(12, 16, 12, 16);
     self.runButton.layer.cornerRadius = 12;
     self.runButton.clipsToBounds = YES;
     [self.runButton addTarget:self action:@selector(runTapped) forControlEvents:UIControlEventTouchUpInside];
